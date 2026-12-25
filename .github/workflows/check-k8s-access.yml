@@ -39,19 +39,19 @@ jobs:
 
             for attempt in 1 2 3; do
               echo "Checking: $description (attempt $attempt)"
-              result=$(kubectl auth can-i "$@" --request-timeout=20s 2>&1)
-              status=$?
 
-              if [ $status -eq 0 ]; then
+              if result=$(kubectl auth can-i "$@" --request-timeout=20s 2>&1); then
                 echo "$description: $result"
-                return
+                return 0
+              else
+                status=$?
+                echo "$result (exit code: $status)"
+                sleep 5
               fi
-
-              echo "$result"
-              sleep 5
             done
 
-            echo "$description: ERROR - API unavailable"
+            echo "$description: ERROR - API unavailable or permission check failed"
+            return 0
           }
 
           check_permission "Create namespaces" create namespaces
@@ -64,4 +64,3 @@ jobs:
           check_permission "Create ingresses" create ingresses -n default
           check_permission "Create clusterroles" create clusterroles
           check_permission "Create clusterrolebindings" create clusterrolebindings
-          
