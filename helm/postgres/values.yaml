@@ -1,0 +1,21 @@
+﻿replicaCount: 1
+
+image:
+  repository: postgres
+  tag: "13"
+  pullPolicy: IfNotPresent
+
+auth:
+  adminPassword: postgres
+  programPassword: test
+
+persistence:
+  size: 5Gi
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    cpu: 500m
+    memory: 1Gi

@@ -1,0 +1,20 @@
+﻿name: payment
+replicaCount: 1
+image:
+  repository: cr.yandex/crpv15s9bgiu5mhranev/payment
+  tag: latest
+  pullPolicy: Always
+containerPort: 8050
+service:
+  type: ClusterIP
+  port: 8050
+env:
+  - name: PORT
+    value: "8050"
+  - name: POSTGRES_PASSWORD
+    valueFrom:
+      secretKeyRef:
+        name: postgres-credentials
+        key: password
+  - name: ConnectionStrings__Default
+    value: "Host=postgres;Port=5432;Database=payments;Username=program;Password=$(POSTGRES_PASSWORD)"

@@ -1,0 +1,22 @@
+﻿name: gateway
+replicaCount: 1
+image:
+  repository: cr.yandex/crpv15s9bgiu5mhranev/gateway
+  tag: latest
+  pullPolicy: Always
+containerPort: 8080
+service:
+  type: ClusterIP
+  port: 8080
+env:
+  - name: CARS_SERVICE_URL
+    value: "http://cars:8070"
+  - name: RENTAL_SERVICE_URL
+    value: "http://rental:8060"
+  - name: PAYMENT_SERVICE_URL
+    value: "http://payment:8050"
+
+ingress:
+  enabled: true
+  className: nginx
+  host: car-rental.local

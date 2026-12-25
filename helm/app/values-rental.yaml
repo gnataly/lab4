@@ -1,0 +1,20 @@
+﻿name: rental
+replicaCount: 1
+image:
+  repository: cr.yandex/crpv15s9bgiu5mhranev/rental
+  tag: latest
+  pullPolicy: Always
+containerPort: 8060
+service:
+  type: ClusterIP
+  port: 8060
+env:
+  - name: PORT
+    value: "8060"
+  - name: POSTGRES_PASSWORD
+    valueFrom:
+      secretKeyRef:
+        name: postgres-credentials
+        key: password
+  - name: ConnectionStrings__Default
+    value: "Host=postgres;Port=5432;Database=rentals;Username=program;Password=$(POSTGRES_PASSWORD)"

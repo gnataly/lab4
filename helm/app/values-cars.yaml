@@ -1,0 +1,20 @@
+﻿name: cars
+replicaCount: 1
+image:
+  repository: cr.yandex/crpv15s9bgiu5mhranev/cars
+  tag: latest
+  pullPolicy: Always
+containerPort: 8070
+service:
+  type: ClusterIP
+  port: 8070
+env:
+  - name: PORT
+    value: "8070"
+  - name: POSTGRES_PASSWORD
+    valueFrom:
+      secretKeyRef:
+        name: postgres-credentials
+        key: password
+  - name: ConnectionStrings__Default
+    value: "Host=postgres;Port=5432;Database=cars;Username=program;Password=$(POSTGRES_PASSWORD)"

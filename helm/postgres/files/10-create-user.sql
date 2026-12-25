@@ -1,0 +1,1 @@
+﻿CREATE ROLE program WITH LOGIN PASSWORD 'test';
