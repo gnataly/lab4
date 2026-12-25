@@ -53,3 +53,19 @@ jobs:
 
           echo "=== Kubernetes API through kubectl ==="
           kubectl get pods -n default --request-timeout=20s
+
+          echo "=== Namespace permissions ==="
+          kubectl auth can-i create namespaces
+
+          echo "=== Application permissions ==="
+          kubectl auth can-i create deployments -n default
+          kubectl auth can-i create statefulsets -n default
+          kubectl auth can-i create services -n default
+          kubectl auth can-i create secrets -n default
+          kubectl auth can-i create configmaps -n default
+          kubectl auth can-i create persistentvolumeclaims -n default
+          kubectl auth can-i create ingresses -n default
+
+          echo "=== Cluster-wide permissions ==="
+          kubectl auth can-i create clusterroles
+          kubectl auth can-i create clusterrolebindings
