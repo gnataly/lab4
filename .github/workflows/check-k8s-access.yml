@@ -64,3 +64,15 @@ jobs:
           check_permission "Create ingresses" create ingresses -n default
           check_permission "Create clusterroles" create clusterroles
           check_permission "Create clusterrolebindings" create clusterrolebindings
+
+          echo "=== Existing IngressClasses ==="
+          kubectl get ingressclass --request-timeout=20s || true
+
+          echo "=== Existing Ingress controllers ==="
+          kubectl get pods -A --request-timeout=20s | grep -Ei 'ingress|nginx' || true
+
+          echo "=== Existing services of type LoadBalancer ==="
+          kubectl get services -A --request-timeout=20s | grep LoadBalancer || true
+
+          echo "=== Kubernetes version ==="
+          kubectl version --short 2>/dev/null || kubectl version
