@@ -32,15 +32,24 @@ jobs:
 
       - name: Check Kubernetes permissions
         run: |
-          echo "=== Current context ==="
-          kubectl config current-context
-          echo "=== Pods in default namespace ==="
-          kubectl get pods -n default
-          echo "=== Permissions ==="
-          kubectl auth can-i create deployments -n default
-          kubectl auth can-i create statefulsets -n default
-          kubectl auth can-i create services -n default
-          kubectl auth can-i create secrets -n default
-          kubectl auth can-i create ingresses -n default
-          kubectl auth can-i create namespaces
-          kubectl auth can-i create clusterroles
+          echo "=== Runner public IP ==="
+          curl -s https://api.ipify.org
+          echo
+
+          echo "=== Check Kubernetes API, attempt 1 ==="
+          curl -4 -k -sS -o /dev/null -w "HTTP: %{http_code}\n" \
+            --connect-timeout 10 --max-time 15 \
+            https://84.201.159.92:443/version || true
+
+          echo "=== Check Kubernetes API, attempt 2 ==="
+          curl -4 -k -sS -o /dev/null -w "HTTP: %{http_code}\n" \
+            --connect-timeout 10 --max-time 15 \
+            https://84.201.159.92:443/version || true
+
+          echo "=== Check Kubernetes API, attempt 3 ==="
+          curl -4 -k -sS -o /dev/null -w "HTTP: %{http_code}\n" \
+            --connect-timeout 10 --max-time 15 \
+            https://84.201.159.92:443/version || true
+
+          echo "=== Kubernetes API through kubectl ==="
+          kubectl get pods -n default --request-timeout=20s
