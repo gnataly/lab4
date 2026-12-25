@@ -32,55 +32,27 @@ jobs:
         run: |
           yc managed-kubernetes cluster get-credentials --id catq4o17uugicu6k5rcn --external --force
 
-      - name: Check Kubernetes permissions
+      - name: Check Kubernetes API stability
         shell: bash
         run: |
-          check_permission() {
-            local description="$1"
-            shift
+          echo "=== Runner IP ==="
+          curl -s https://api.ipify.org
+          echo
 
-            for attempt in 1 2 3; do
-              echo "Checking: $description (attempt $attempt)"
+          echo "=== Kubernetes API checks ==="
+          for i in 1 2 3 4 5; do
+            echo "Attempt $i"
+            curl -4 -k -sS \
+              -o /dev/null \
+              -w "HTTP: %{http_code}, time: %{time_total}s\n" \
+              --connect-timeout 10 \
+              --max-time 15 \
+              https://84.201.159.92:443/version || true
+            sleep 3
+          done
 
-              if result=$(kubectl auth can-i "$@" --request-timeout=20s 2>&1); then
-                echo "$description: $result"
-                return 0
-              else
-                status=$?
-                echo "$result (exit code: $status)"
-                sleep 5
-              fi
-            done
+          echo "=== Kubernetes API readiness ==="
+          kubectl get --raw=/readyz --request-timeout=15s || true
 
-            echo "$description: ERROR - API unavailable or permission check failed"
-            return 0
-          }
-
-          check_permission "Create namespaces" create namespaces
-          check_permission "Create deployments" create deployments -n default
-          check_permission "Create statefulsets" create statefulsets -n default
-          check_permission "Create services" create services -n default
-          check_permission "Create secrets" create secrets -n default
-          check_permission "Create configmaps" create configmaps -n default
-          check_permission "Create PVCs" create persistentvolumeclaims -n default
-          check_permission "Create ingresses" create ingresses -n default
-          check_permission "Create clusterroles" create clusterroles
-          check_permission "Create clusterrolebindings" create clusterrolebindings
-
-          echo "=== Existing IngressClasses ==="
-          kubectl get ingressclass --request-timeout=20s || true
-
-          echo "=== Existing Ingress controllers ==="
-          kubectl get pods -A --request-timeout=20s | grep -Ei 'ingress|nginx' || true
-
-          echo "=== Existing services of type LoadBalancer ==="
-          kubectl get services -A --request-timeout=20s | grep LoadBalancer || true
-
-          echo "=== Kubernetes version ==="
-          kubectl version --short 2>/dev/null || kubectl version
-
-          echo "=== Traefik permissions ==="
-          kubectl auth can-i create roles -n default
-          kubectl auth can-i create rolebindings -n default
-          kubectl auth can-i create serviceaccounts -n default
-          kubectl auth can-i create services -n default
+          echo "=== Kubernetes pods ==="
+          kubectl get pods -n default --request-timeout=15s || true
