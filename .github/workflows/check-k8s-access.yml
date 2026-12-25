@@ -1,0 +1,46 @@
+﻿name: Check Yandex Kubernetes access
+
+on:
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install Yandex Cloud CLI
+        run: |
+          curl -sSL https://storage.yandexcloud.net/yandexcloud-yc/install.sh | bash
+          echo "$HOME/yandex-cloud/bin" >> "$GITHUB_PATH"
+
+      - name: Install kubectl
+        uses: azure/setup-kubectl@v4
+
+      - name: Configure Yandex Cloud
+        env:
+          YC_SA_KEY_JSON: ${{ secrets.YC_SA_KEY_JSON }}
+        run: |
+          printf '%s' "$YC_SA_KEY_JSON" > "$RUNNER_TEMP/yc-key.json"
+          chmod 600 "$RUNNER_TEMP/yc-key.json"
+          yc config profile create ci
+          yc config set service-account-key "$RUNNER_TEMP/yc-key.json"
+          yc config set cloud-id b1g4tm4tecbjccmd683v
+          yc config set folder-id b1gjbqvcd9q49s49u74d
+
+      - name: Get Kubernetes credentials
+        run: |
+          yc managed-kubernetes cluster get-credentials --id catq4o17uugicu6k5rcn --external --force
+
+      - name: Check Kubernetes permissions
+        run: |
+          echo "=== Current context ==="
+          kubectl config current-context
+          echo "=== Pods in default namespace ==="
+          kubectl get pods -n default
+          echo "=== Permissions ==="
+          kubectl auth can-i create deployments -n default
+          kubectl auth can-i create statefulsets -n default
+          kubectl auth can-i create services -n default
+          kubectl auth can-i create secrets -n default
+          kubectl auth can-i create ingresses -n default
+          kubectl auth can-i create namespaces
+          kubectl auth can-i create clusterroles
