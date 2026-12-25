@@ -31,41 +31,37 @@ jobs:
           yc managed-kubernetes cluster get-credentials --id catq4o17uugicu6k5rcn --external --force
 
       - name: Check Kubernetes permissions
+        shell: bash
         run: |
-          echo "=== Runner public IP ==="
-          curl -s https://api.ipify.org
-          echo
+          check_permission() {
+            local description="$1"
+            shift
 
-          echo "=== Check Kubernetes API, attempt 1 ==="
-          curl -4 -k -sS -o /dev/null -w "HTTP: %{http_code}\n" \
-            --connect-timeout 10 --max-time 15 \
-            https://84.201.159.92:443/version || true
+            for attempt in 1 2 3; do
+              echo "Checking: $description (attempt $attempt)"
+              result=$(kubectl auth can-i "$@" --request-timeout=20s 2>&1)
+              status=$?
 
-          echo "=== Check Kubernetes API, attempt 2 ==="
-          curl -4 -k -sS -o /dev/null -w "HTTP: %{http_code}\n" \
-            --connect-timeout 10 --max-time 15 \
-            https://84.201.159.92:443/version || true
+              if [ $status -eq 0 ]; then
+                echo "$description: $result"
+                return
+              fi
 
-          echo "=== Check Kubernetes API, attempt 3 ==="
-          curl -4 -k -sS -o /dev/null -w "HTTP: %{http_code}\n" \
-            --connect-timeout 10 --max-time 15 \
-            https://84.201.159.92:443/version || true
+              echo "$result"
+              sleep 5
+            done
 
-          echo "=== Kubernetes API through kubectl ==="
-          kubectl get pods -n default --request-timeout=20s
+            echo "$description: ERROR - API unavailable"
+          }
 
-          echo "=== Namespace permissions ==="
-          kubectl auth can-i create namespaces || true
-
-          echo "=== Application permissions in default ==="
-          kubectl auth can-i create deployments -n default || true
-          kubectl auth can-i create statefulsets -n default || true
-          kubectl auth can-i create services -n default || true
-          kubectl auth can-i create secrets -n default || true
-          kubectl auth can-i create configmaps -n default || true
-          kubectl auth can-i create persistentvolumeclaims -n default || true
-          kubectl auth can-i create ingresses -n default || true
-
-          echo "=== Cluster-wide permissions ==="
-          kubectl auth can-i create clusterroles || true
-          kubectl auth can-i create clusterrolebindings || true
+          check_permission "Create namespaces" create namespaces
+          check_permission "Create deployments" create deployments -n default
+          check_permission "Create statefulsets" create statefulsets -n default
+          check_permission "Create services" create services -n default
+          check_permission "Create secrets" create secrets -n default
+          check_permission "Create configmaps" create configmaps -n default
+          check_permission "Create PVCs" create persistentvolumeclaims -n default
+          check_permission "Create ingresses" create ingresses -n default
+          check_permission "Create clusterroles" create clusterroles
+          check_permission "Create clusterrolebindings" create clusterrolebindings
+          
