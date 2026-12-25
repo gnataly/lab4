@@ -14,6 +14,8 @@ jobs:
 
       - name: Install kubectl
         uses: azure/setup-kubectl@v4
+        with:
+          version: 'v1.35.1'
 
       - name: Configure Yandex Cloud
         env:
@@ -76,3 +78,9 @@ jobs:
 
           echo "=== Kubernetes version ==="
           kubectl version --short 2>/dev/null || kubectl version
+
+          echo "=== Traefik permissions ==="
+          kubectl auth can-i create roles -n default
+          kubectl auth can-i create rolebindings -n default
+          kubectl auth can-i create serviceaccounts -n default
+          kubectl auth can-i create services -n default
