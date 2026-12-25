@@ -56,3 +56,21 @@ jobs:
 
           echo "=== Kubernetes pods ==="
           kubectl get pods -n default --request-timeout=15s || true
+
+          echo "=== Traefik namespace permissions ==="
+
+          for resource in roles rolebindings serviceaccounts; do
+            echo "Checking create $resource"
+
+            for attempt in 1 2 3 4 5; do
+              result=$(kubectl auth can-i create "$resource" -n default --request-timeout=10s 2>&1) || true
+
+              if [ "$result" = "yes" ] || [ "$result" = "no" ]; then
+                echo "$resource: $result"
+                break
+              fi
+
+              echo "API unavailable, retry $attempt: $result"
+              sleep 3
+            done
+          done
