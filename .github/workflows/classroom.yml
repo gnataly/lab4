@@ -1,4 +1,6 @@
+
 name: GitHub Classroom Workflow
+
 on:
   push:
     branches:
@@ -6,30 +8,198 @@ on:
   pull_request:
     branches:
       - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
 jobs:
   build:
-    name: Autograding
+    name: Build, Test and Deploy
     runs-on: ubuntu-latest
+    timeout-minutes: 40
+
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - uses: docker/setup-buildx-action@v2
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
 
-      # TODO build and run unit tests
+      - name: Restore dependencies
+        run: dotnet restore CarRental.sln
 
-      - name: Build images
-        timeout-minutes: 10
-        run: docker compose build --push
+      - name: Build solution
+        run: dotnet build CarRental.sln --configuration Release --no-restore
 
-      # TODO deploy to k8s with liveness and readyness probes
+      - name: Run unit tests
+        run: dotnet test CarRental.sln --configuration Release --no-build
 
-      - name: Wait before services are ready
-        run: kubectl wait -n test -l app.kubernetes.io/name=gateway pod --for=condition=Ready --timeout 3m
-      
-      # TODO setup parameters in classroom/autograding.json
-      
+      - name: Setup Docker Buildx
+        if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        uses: docker/setup-buildx-action@v3
+
+      - name: Install Yandex Cloud CLI
+        if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        run: |
+          curl -sSL https://storage.yandexcloud.net/yandexcloud-yc/install.sh | bash
+          echo "$HOME/yandex-cloud/bin" >> "$GITHUB_PATH"
+
+      - name: Configure Yandex Cloud
+        if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        env:
+          YC_SA_KEY_JSON: ${{ secrets.YC_SA_KEY_JSON }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$YC_SA_KEY_JSON" > "$RUNNER_TEMP/yc-key.json"
+          chmod 600 "$RUNNER_TEMP/yc-key.json"
+
+          yc config profile create ci
+          yc config set service-account-key "$RUNNER_TEMP/yc-key.json"
+          yc config set cloud-id b1g4tm4tecbjccmd683v
+          yc config set folder-id b1gjbqvcd9q49s49u74d
+
+      - name: Configure Docker Registry
+        if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        run: yc container registry configure-docker
+
+      - name: Build and push Docker images
+        if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        env:
+          YC_REGISTRY_ID: ${{ secrets.YC_REGISTRY_ID }}
+        run: |
+          set -euo pipefail
+
+          REGISTRY="cr.yandex/${YC_REGISTRY_ID}"
+
+          build_and_push() {
+            local name="$1"
+            local dockerfile="$2"
+
+            echo "Building ${name}"
+            docker buildx build \
+              --push \
+              -f "$dockerfile" \
+              -t "${REGISTRY}/${name}:latest" \
+              -t "${REGISTRY}/${name}:${GITHUB_SHA}" \
+              .
+          }
+
+          build_and_push cars src/CarsService/Dockerfile
+          build_and_push rental src/RentalService/Dockerfile
+          build_and_push payment src/PaymentService/Dockerfile
+          build_and_push gateway src/Gateway/Dockerfile
+
+      - name: Setup Helm
+        if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        uses: azure/setup-helm@v4
+        with:
+          version: v3.17.3
+
+      - name: Setup Kubernetes access
+        if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        run: |
+          set -euo pipefail
+
+          yc managed-kubernetes cluster get-credentials \
+            --id catq4o17uugicu6k5rcn \
+            --external \
+            --force
+
+          # Retry API access because the public endpoint
+          # has previously been intermittent from GitHub runners.
+          for attempt in 1 2 3 4 5; do
+            if kubectl get nodes --request-timeout=30s; then
+              break
+            fi
+
+            if [ "$attempt" -eq 5 ]; then
+              echo "Kubernetes API is unavailable after 5 attempts"
+              exit 1
+            fi
+
+            echo "Kubernetes API unavailable. Retry $attempt/5..."
+            sleep 15
+          done
+
+      - name: Install Ingress NGINX
+        if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        run: |
+          set -euo pipefail
+
+          helm repo add ingress-nginx https://kubernetes.github.io/ingress-nginx
+          helm repo update
+
+          helm upgrade --install ingress-nginx ingress-nginx/ingress-nginx \
+            --namespace ingress-nginx \
+            --create-namespace \
+            --wait \
+            --timeout 10m
+
+      - name: Deploy PostgreSQL
+        if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        run: |
+          set -euo pipefail
+
+          helm upgrade --install postgres ./helm/postgres \
+            --namespace default \
+            --wait \
+            --timeout 10m
+
+          kubectl rollout status statefulset/postgres \
+            --namespace default \
+            --timeout=5m
+
+      - name: Deploy microservices
+        if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        run: |
+          set -euo pipefail
+
+          helm upgrade --install cars ./helm/app \
+            --namespace default \
+            --values ./helm/app/values-cars.yaml \
+            --wait \
+            --timeout 10m
+
+          helm upgrade --install rental ./helm/app \
+            --namespace default \
+            --values ./helm/app/values-rental.yaml \
+            --wait \
+            --timeout 10m
+
+          helm upgrade --install payment ./helm/app \
+            --namespace default \
+            --values ./helm/app/values-payment.yaml \
+            --wait \
+            --timeout 10m
+
+          helm upgrade --install gateway ./helm/app \
+            --namespace default \
+            --values ./helm/app/values-gateway.yaml \
+            --wait \
+            --timeout 10m
+
+      - name: Check deployment
+        if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        run: |
+          set -euo pipefail
+
+          for service in cars rental payment gateway; do
+            kubectl rollout status deployment/"$service" \
+              --namespace default \
+              --timeout=5m
+          done
+
+          kubectl get pods,services,ingress --namespace default
+
+      - name: Install Newman
+        if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        run: npm install -g newman
+
       - name: Autograding
+        if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         uses: education/autograding@v1
-        continue-on-error: true
