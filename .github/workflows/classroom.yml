@@ -158,22 +158,6 @@ jobs:
             --namespace default \
             --timeout=5m
 
-
-      - name: Diagnose Ingress
-        run: |
-          echo "=== Ingress pods ==="
-          kubectl get pods -n ingress-nginx -o wide
-
-          echo "=== Ingress services ==="
-          kubectl get svc -n ingress-nginx
-
-          echo "=== Admission endpoints ==="
-          kubectl get endpoints ingress-nginx-controller-admission -n ingress-nginx -o yaml
-
-          echo "=== Ingress events ==="
-          kubectl get events -n ingress-nginx --sort-by=.lastTimestamp
-
-
       - name: Deploy microservices
         if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         run: |
@@ -219,6 +203,12 @@ jobs:
       - name: Install Newman
         if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         run: npm install -g newman
+
+      - name: Configure Ingress hostname for Newman
+        run: |
+          echo "51.250.84.67 car-rental.local" | sudo tee -a /etc/hosts
+          getent hosts car-rental.local
+          curl -i --max-time 15 http://car-rental.local/manage/health
 
       - name: Autograding
         if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
