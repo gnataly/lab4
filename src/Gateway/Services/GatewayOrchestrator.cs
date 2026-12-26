@@ -124,15 +124,34 @@ public class GatewayOrchestrator
         var rental = await GetRentalInternalAsync(rentalUid);
         EnsureOwner(rental, username);
 
-        // Снимаем резерв с автомобиля, отменяем аренду и оплату.
-        var unreserveResponse = await _carsClient.PostAsync($"/api/v1/cars/{rental.CarUid}/unreserve", null);
+        var unreserveResponse = await _carsClient.PostAsync(
+            $"/api/v1/cars/{rental.CarUid}/unreserve", null);
         unreserveResponse.EnsureSuccessStatusCode();
 
-        var cancelRentalResponse = await _rentalClient.PostAsync($"/api/v1/rental/{rentalUid}/cancel", null);
+        var cancelRentalResponse = await _rentalClient.PostAsync(
+            $"/api/v1/rental/{rentalUid}/cancel", null);
         cancelRentalResponse.EnsureSuccessStatusCode();
 
-        var cancelPaymentResponse = await _paymentClient.PostAsync($"/api/v1/payments/{rental.PaymentUid}/cancel", null);
-        cancelPaymentResponse.EnsureSuccessStatusCode();
+        try
+        {
+            await CancelPaymentAsync(rental.PaymentUid);
+        }
+        catch (HttpRequestException)
+        {
+            // Платёж отменим повторно при следующем GET.
+        }
+        catch (TaskCanceledException)
+        {
+            // Payment Service временно недоступен.
+        }
+    }
+
+    private async Task CancelPaymentAsync(Guid paymentUid)
+    {
+        var response = await _paymentClient.PostAsync(
+            $"/api/v1/payments/{paymentUid}/cancel", null);
+
+        response.EnsureSuccessStatusCode();
     }
 
     private async Task<CarResponse> GetCarAsync(Guid carUid)
@@ -153,9 +172,41 @@ public class GatewayOrchestrator
     {
         var car = await GetCarAsync(rental.CarUid);
 
-        var paymentResponse = await _paymentClient.GetAsync($"/api/v1/payments/{rental.PaymentUid}");
+        if (rental.Status == "CANCELED")
+        {
+            try
+            {
+                await CancelPaymentAsync(rental.PaymentUid);
+            }
+            catch (HttpRequestException)
+            {
+                return new RentalResponse(
+                    rental.RentalUid,
+                    rental.Status,
+                    rental.DateFrom,
+                    rental.DateTo,
+                    new CarInfo(car.CarUid, car.Brand, car.Model, car.RegistrationNumber),
+                    new { });
+            }
+            catch (TaskCanceledException)
+            {
+                return new RentalResponse(
+                    rental.RentalUid,
+                    rental.Status,
+                    rental.DateFrom,
+                    rental.DateTo,
+                    new CarInfo(car.CarUid, car.Brand, car.Model, car.RegistrationNumber),
+                    new { });
+            }
+        }
+
+        var paymentResponse = await _paymentClient.GetAsync(
+            $"/api/v1/payments/{rental.PaymentUid}");
+
         paymentResponse.EnsureSuccessStatusCode();
-        var payment = (await paymentResponse.Content.ReadFromJsonAsync<PaymentInfo>(JsonOptions))!;
+
+        var payment = (await paymentResponse.Content
+            .ReadFromJsonAsync<PaymentInfo>(JsonOptions))!;
 
         return new RentalResponse(
             rental.RentalUid,

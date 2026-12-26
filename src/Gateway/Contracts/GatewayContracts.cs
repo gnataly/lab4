@@ -35,7 +35,7 @@ public record RentalResponse(
     string DateFrom,
     string DateTo,
     CarInfo Car,
-    PaymentInfo Payment);
+    object Payment);
 
 public record CreateRentalRequest(
     Guid CarUid,
