@@ -130,14 +130,6 @@ jobs:
             sleep 15
           done
 
-      - name: Check cluster resources
-        run: |
-          kubectl describe nodes
-          echo "=== Pods and resource requests ==="
-          kubectl describe pods -n default
-          echo "=== Pod status ==="
-          kubectl get pods -n default -o wide
-
       - name: Install Ingress NGINX
         if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         run: |
