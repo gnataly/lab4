@@ -74,3 +74,11 @@ jobs:
               sleep 3
             done
           done
+
+          echo "=== Deployment images ==="
+          kubectl get deployments -n default \
+            -o custom-columns='NAME:.metadata.name,IMAGE:.spec.template.spec.containers[*].image'
+
+          echo "=== Running pod images ==="
+          kubectl get pods -n default \
+            -o custom-columns='POD:.metadata.name,IMAGE:.spec.containers[*].image,IMAGE_ID:.status.containerStatuses[*].imageID'

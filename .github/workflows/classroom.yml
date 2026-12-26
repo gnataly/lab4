@@ -166,24 +166,28 @@ jobs:
           helm upgrade --install cars ./helm/app \
             --namespace default \
             --values ./helm/app/values-cars.yaml \
+            --set image.tag=${GITHUB_SHA} \
             --wait \
             --timeout 10m
 
           helm upgrade --install rental ./helm/app \
             --namespace default \
             --values ./helm/app/values-rental.yaml \
+            --set image.tag=${GITHUB_SHA} \
             --wait \
             --timeout 10m
 
           helm upgrade --install payment ./helm/app \
             --namespace default \
             --values ./helm/app/values-payment.yaml \
+            --set image.tag=${GITHUB_SHA} \
             --wait \
             --timeout 10m
 
           helm upgrade --install gateway ./helm/app \
             --namespace default \
             --values ./helm/app/values-gateway.yaml \
+            --set image.tag=${GITHUB_SHA} \
             --wait \
             --timeout 10m
 
