@@ -43,8 +43,28 @@ public class GatewayOrchestrator
         var days = CalculateDays(request.DateFrom, request.DateTo);
         var totalPrice = days * car.Price;
 
-        var paymentResponse = await _paymentClient.PostAsJsonAsync("/api/v1/payments", new { price = totalPrice }, JsonOptions);
-        paymentResponse.EnsureSuccessStatusCode();
+        HttpResponseMessage paymentResponse;
+
+        try
+        {
+            paymentResponse = await _paymentClient.PostAsJsonAsync(
+                "/api/v1/payments",
+                new { price = totalPrice },
+                JsonOptions);
+
+            paymentResponse.EnsureSuccessStatusCode();
+        }
+        catch (HttpRequestException ex)
+        {
+            await TryUnreserveCarAsync(request.CarUid);
+            throw new PaymentServiceUnavailableException(ex);
+        }
+        catch (TaskCanceledException ex)
+        {
+            await TryUnreserveCarAsync(request.CarUid);
+            throw new PaymentServiceUnavailableException(ex);
+        }
+
         var payment = (await paymentResponse.Content.ReadFromJsonAsync<PaymentInfo>(JsonOptions))!;
 
         // 4. Создаём аренду.
@@ -146,6 +166,22 @@ public class GatewayOrchestrator
             payment);
     }
 
+    private async Task TryUnreserveCarAsync(Guid carUid)
+    {
+        try
+        {
+            var response = await _carsClient.PostAsync(
+                $"/api/v1/cars/{carUid}/unreserve",
+                null);
+
+            response.Dispose();
+        }
+        catch
+        {
+            // Не перекрываем исходную ошибку Payment Service.
+        }
+    }
+
     private static void EnsureOwner(RentalInternal rental, string username)
     {
         if (!string.Equals(rental.Username, username, StringComparison.Ordinal))
@@ -163,3 +199,11 @@ public class GatewayOrchestrator
 }
 
 public sealed class RentalNotFoundException : Exception;
+
+public sealed class PaymentServiceUnavailableException : Exception
+{
+    public PaymentServiceUnavailableException(Exception innerException)
+        : base("Payment Service unavailable", innerException)
+    {
+    }
+}

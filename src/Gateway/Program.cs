@@ -48,6 +48,18 @@ app.Use(async (context, next) =>
     {
         await next();
     }
+    catch (PaymentServiceUnavailableException)
+    {
+        if (context.Response.HasStarted)
+            throw;
+
+        context.Response.Clear();
+        context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+        await context.Response.WriteAsJsonAsync(new
+        {
+            message = "Payment Service unavailable"
+        });
+    }
     catch (HttpRequestException ex)
         when (!context.RequestAborted.IsCancellationRequested &&
               (ex.StatusCode == null || (int)ex.StatusCode >= 500))
