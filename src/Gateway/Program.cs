@@ -1,19 +1,33 @@
+
+using System.Net;
 using Gateway.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Gateway Service слушает порт 8080 (задаётся через PORT в docker-compose).
 var port = Environment.GetEnvironmentVariable("PORT") ?? "8080";
 builder.WebHost.UseUrls($"http://+:{port}");
 
-// Адреса внутренних сервисов. В docker-compose — hostname сервисов, локально — localhost.
 var carsUrl = Environment.GetEnvironmentVariable("CARS_SERVICE_URL") ?? "http://localhost:8070";
 var rentalUrl = Environment.GetEnvironmentVariable("RENTAL_SERVICE_URL") ?? "http://localhost:8060";
 var paymentUrl = Environment.GetEnvironmentVariable("PAYMENT_SERVICE_URL") ?? "http://localhost:8050";
 
-builder.Services.AddHttpClient("cars", c => c.BaseAddress = new Uri(carsUrl));
-builder.Services.AddHttpClient("rental", c => c.BaseAddress = new Uri(rentalUrl));
-builder.Services.AddHttpClient("payment", c => c.BaseAddress = new Uri(paymentUrl));
+builder.Services.AddHttpClient("cars", c =>
+{
+    c.BaseAddress = new Uri(carsUrl);
+    c.Timeout = TimeSpan.FromSeconds(10);
+});
+
+builder.Services.AddHttpClient("rental", c =>
+{
+    c.BaseAddress = new Uri(rentalUrl);
+    c.Timeout = TimeSpan.FromSeconds(10);
+});
+
+builder.Services.AddHttpClient("payment", c =>
+{
+    c.BaseAddress = new Uri(paymentUrl);
+    c.Timeout = TimeSpan.FromSeconds(10);
+});
 
 builder.Services.AddScoped(sp =>
 {
@@ -28,9 +42,43 @@ builder.Services.AddControllers();
 
 var app = builder.Build();
 
+app.Use(async (context, next) =>
+{
+    try
+    {
+        await next();
+    }
+    catch (HttpRequestException ex)
+        when (!context.RequestAborted.IsCancellationRequested &&
+              (ex.StatusCode == null || (int)ex.StatusCode >= 500))
+    {
+        if (context.Response.HasStarted)
+            throw;
+
+        context.Response.Clear();
+        context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+        await context.Response.WriteAsJsonAsync(new
+        {
+            message = "A dependent service is unavailable"
+        });
+    }
+    catch (TaskCanceledException)
+        when (!context.RequestAborted.IsCancellationRequested)
+    {
+        if (context.Response.HasStarted)
+            throw;
+
+        context.Response.Clear();
+        context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+        await context.Response.WriteAsJsonAsync(new
+        {
+            message = "A dependent service timed out"
+        });
+    }
+});
+
 app.MapControllers();
 
-// Endpoint доступности сервиса (используется wait-script.sh).
 app.MapGet("/manage/health", () => Results.Ok());
 
 app.Run();
