@@ -214,6 +214,12 @@ jobs:
           getent hosts car-rental.local
           curl -i --max-time 15 http://car-rental.local/manage/health
 
+      - name: Debug cars response
+        run: |
+          echo "=== Cars API response ==="
+          curl -sS -i "http://car-rental.local/api/v1/cars?page=1&size=10&showAll=false"
+          echo
+
       - name: Autograding
         if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         uses: education/autograding@v1
