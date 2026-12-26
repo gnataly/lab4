@@ -50,14 +50,7 @@ public class GatewayController : ControllerBase
         [FromHeader(Name = "X-User-Name")] string username,
         CreateRentalRequest request)
     {
-        try
-        {
-            return Ok(await _orchestrator.CreateRentalAsync(username, request));
-        }
-        catch (ServiceUnavailableException ex)
-        {
-            return StatusCode(503, new { message = ex.Message });
-        }
+        return Ok(await _orchestrator.CreateRentalAsync(username, request));
     }
 
     [HttpPost("rental/{rentalUid}/finish")]

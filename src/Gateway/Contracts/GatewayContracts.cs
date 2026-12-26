@@ -18,22 +18,16 @@ public record PaginationResponse(
     long TotalElements,
     IReadOnlyList<CarResponse> Items);
 
-// Car/Payment в ответе аренды. Изменяемые классы: если источник недоступен,
-// возвращается пустой объект (все поля null) → сериализуется как {} (fallback).
-public class CarInfo
-{
-    public Guid? CarUid { get; set; }
-    public string? Brand { get; set; }
-    public string? Model { get; set; }
-    public string? RegistrationNumber { get; set; }
-}
+public record CarInfo(
+    Guid CarUid,
+    string Brand,
+    string Model,
+    string RegistrationNumber);
 
-public class PaymentInfo
-{
-    public Guid? PaymentUid { get; set; }
-    public string? Status { get; set; }
-    public int? Price { get; set; }
-}
+public record PaymentInfo(
+    Guid PaymentUid,
+    string Status,
+    int Price);
 
 public record RentalResponse(
     Guid RentalUid,
