@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Gateway.Services;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -11,9 +12,33 @@ var carsUrl = Environment.GetEnvironmentVariable("CARS_SERVICE_URL") ?? "http://
 var rentalUrl = Environment.GetEnvironmentVariable("RENTAL_SERVICE_URL") ?? "http://localhost:8060";
 var paymentUrl = Environment.GetEnvironmentVariable("PAYMENT_SERVICE_URL") ?? "http://localhost:8050";
 
-builder.Services.AddHttpClient("cars", c => c.BaseAddress = new Uri(carsUrl));
-builder.Services.AddHttpClient("rental", c => c.BaseAddress = new Uri(rentalUrl));
-builder.Services.AddHttpClient("payment", c => c.BaseAddress = new Uri(paymentUrl));
+// Очередь отложенных операций: singleton + фоновый хост, повторяет операции до успеха.
+builder.Services.AddSingleton<RetryQueueService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<RetryQueueService>());
+
+// Отдельный circuit breaker на каждый сервис (общие для всех запросов).
+var breakerTimeout = TimeSpan.FromSeconds(15);
+builder.Services.AddKeyedSingleton<CircuitBreaker>("cars", new CircuitBreaker(failureThreshold: 3, breakerTimeout));
+builder.Services.AddKeyedSingleton<CircuitBreaker>("rental", new CircuitBreaker(failureThreshold: 3, breakerTimeout));
+builder.Services.AddKeyedSingleton<CircuitBreaker>("payment", new CircuitBreaker(failureThreshold: 3, breakerTimeout));
+
+builder.Services.AddHttpClient("cars", c =>
+{
+    c.BaseAddress = new Uri(carsUrl);
+    c.Timeout = TimeSpan.FromSeconds(10);
+});
+
+builder.Services.AddHttpClient("rental", c =>
+{
+    c.BaseAddress = new Uri(rentalUrl);
+    c.Timeout = TimeSpan.FromSeconds(10);
+});
+
+builder.Services.AddHttpClient("payment", c =>
+{
+    c.BaseAddress = new Uri(paymentUrl);
+    c.Timeout = TimeSpan.FromSeconds(10);
+});
 
 builder.Services.AddScoped(sp =>
 {
@@ -21,10 +46,19 @@ builder.Services.AddScoped(sp =>
     return new GatewayOrchestrator(
         factory.CreateClient("cars"),
         factory.CreateClient("rental"),
-        factory.CreateClient("payment"));
+        factory.CreateClient("payment"),
+        sp.GetRequiredKeyedService<CircuitBreaker>("cars"),
+        sp.GetRequiredKeyedService<CircuitBreaker>("rental"),
+        sp.GetRequiredKeyedService<CircuitBreaker>("payment"),
+        sp.GetRequiredService<RetryQueueService>());
 });
 
-builder.Services.AddControllers();
+builder.Services.AddControllers()
+    .AddJsonOptions(options =>
+    {
+        // Fallback-объекты (car/payment) сериализуются как {} — без null-полей.
+        options.JsonSerializerOptions.DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull;
+    });
 
 var app = builder.Build();
 
